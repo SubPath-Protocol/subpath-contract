@@ -32,6 +32,7 @@ impl SubPathContract {
         token: Address,
         amount: i128,
         cycle_seconds: u64,
+        max_subscribers: Option<u32>,
     ) -> Result<u64, Error> {
         merchant.require_auth();
 
@@ -45,13 +46,19 @@ impl SubPathContract {
         if cycle_seconds == 0 {
             return Err(Error::InvalidCycle);
         }
+        if max_subscribers == Some(0) {
+            return Err(Error::InvalidMaxSubscribers);
+        }
 
+        // Every validation above runs before the counter or any plan entry is touched.
         let plan_id = storage::get_plan_counter(&env);
         let plan = Plan {
             merchant: merchant.clone(),
             token,
             amount,
             cycle_seconds,
+            max_subscribers,
+            active_subscribers: 0,
         };
 
         storage::set_plan(&env, plan_id, &plan);
@@ -64,7 +71,7 @@ impl SubPathContract {
     pub fn subscribe(env: Env, subscriber: Address, plan_id: u64) -> Result<(), Error> {
         subscriber.require_auth();
 
-        let plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        let mut plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
 
         let next_billing_time = env.ledger().timestamp().saturating_add(plan.cycle_seconds);
 
@@ -77,6 +84,16 @@ impl SubPathContract {
             }
         }
 
+        if let Some(max) = plan.max_subscribers {
+            if plan.active_subscribers >= max {
+                return Err(Error::PlanCapacityReached);
+            }
+        }
+        let next_active = plan
+            .active_subscribers
+            .checked_add(1)
+            .ok_or(Error::PlanCapacityReached)?;
+
         let sub = Subscription {
             subscriber: subscriber.clone(),
             plan_id,
@@ -84,13 +101,16 @@ impl SubPathContract {
             status: SubscriptionStatus::Active,
         };
 
-        storage::set_subscription(&env, subscriber.clone(), plan_id, &sub);
-
-        // Execute first payment immediately
+        // Execute first payment before committing capacity/subscription state
         let token_client = soroban_sdk::token::Client::new(&env, &plan.token);
         token_client.transfer(&subscriber, &plan.merchant, &plan.amount);
 
+        plan.active_subscribers = next_active;
+        storage::set_plan(&env, plan_id, &plan);
+        storage::set_subscription(&env, subscriber.clone(), plan_id, &sub);
+
         events::sub_new(&env, subscriber, plan_id);
+        events::sub_capacity_updated(&env, plan_id, plan.active_subscribers, plan.max_subscribers);
         Ok(())
     }
 
@@ -100,10 +120,27 @@ impl SubPathContract {
         let mut sub = storage::get_subscription(&env, subscriber.clone(), plan_id)
             .ok_or(Error::SubscriptionNotFound)?;
 
+        if sub.status == SubscriptionStatus::Canceled {
+            // Idempotent: a second cancellation succeeds without touching the counter or
+            // emitting events, so retry/cleanup flows keep working as before.
+            return Ok(());
+        }
+
+        let mut plan = storage::get_plan(&env, plan_id).ok_or(Error::PlanNotFound)?;
+        // A missing slot means the persisted counter drifted from the subscription set;
+        // surface it as a typed error instead of trapping the caller's transaction.
+        let next_active = plan
+            .active_subscribers
+            .checked_sub(1)
+            .ok_or(Error::CounterUnderflow)?;
+
         sub.status = SubscriptionStatus::Canceled;
+        plan.active_subscribers = next_active;
         storage::set_subscription(&env, subscriber.clone(), plan_id, &sub);
+        storage::set_plan(&env, plan_id, &plan);
 
         events::sub_end(&env, subscriber, plan_id);
+        events::sub_capacity_updated(&env, plan_id, plan.active_subscribers, plan.max_subscribers);
         Ok(())
     }
 
@@ -121,6 +158,17 @@ impl SubPathContract {
         storage::set_subscription(&env, subscriber.clone(), plan_id, &sub);
 
         events::sub_pause(&env, subscriber, plan_id);
+        // Occupancy is unchanged, but the lifecycle event stream stays complete for indexers.
+        // A missing plan entry is an orphaned subscription: pause still succeeds, and the
+        // capacity event is skipped instead of turning this into a new failure mode.
+        if let Some(plan) = storage::get_plan(&env, plan_id) {
+            events::sub_capacity_updated(
+                &env,
+                plan_id,
+                plan.active_subscribers,
+                plan.max_subscribers,
+            );
+        }
         Ok(())
     }
 
@@ -138,6 +186,15 @@ impl SubPathContract {
         storage::set_subscription(&env, subscriber.clone(), plan_id, &sub);
 
         events::sub_resume(&env, subscriber, plan_id);
+        // See `pause_subscription`: an orphaned subscription still resumes, without the event.
+        if let Some(plan) = storage::get_plan(&env, plan_id) {
+            events::sub_capacity_updated(
+                &env,
+                plan_id,
+                plan.active_subscribers,
+                plan.max_subscribers,
+            );
+        }
         Ok(())
     }
 

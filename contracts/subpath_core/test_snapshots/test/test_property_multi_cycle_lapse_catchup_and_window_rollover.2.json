@@ -97,7 +97,8 @@
                 },
                 {
                   "u64": "24605"
-                }
+                },
+                "void"
               ]
             }
           },
@@ -271,6 +272,14 @@
                 "map": [
                   {
                     "key": {
+                      "symbol": "active_subscribers"
+                    },
+                    "val": {
+                      "u32": 1
+                    }
+                  },
+                  {
+                    "key": {
                       "symbol": "amount"
                     },
                     "val": {
@@ -284,6 +293,12 @@
                     "val": {
                       "u64": "24605"
                     }
+                  },
+                  {
+                    "key": {
+                      "symbol": "max_subscribers"
+                    },
+                    "val": "void"
                   },
                   {
                     "key": {

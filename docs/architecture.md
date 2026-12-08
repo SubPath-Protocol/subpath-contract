@@ -55,5 +55,5 @@ stateDiagram-v2
 The contract utilizes Soroban instance storage for global configuration and persistent storage for state records:
 * `DataKey::Initialized`: Flag indicating one-time initialization.
 * `DataKey::PlanCounter`: Monotonically increasing u64 sequence for plan identifiers.
-* `DataKey::Plan(plan_id)`: Maps `plan_id` to `Plan { merchant, token, amount, cycle_seconds }`.
+* `DataKey::Plan(plan_id)`: Maps `plan_id` to `Plan { merchant, token, amount, cycle_seconds, max_subscribers, active_subscribers }`.
 * `DataKey::Subscription(subscriber, plan_id)`: Maps subscriber address and plan ID to `Subscription { subscriber, plan_id, next_billing_time, status }`.
