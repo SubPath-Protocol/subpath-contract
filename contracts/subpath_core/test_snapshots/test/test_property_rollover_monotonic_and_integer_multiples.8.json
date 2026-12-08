@@ -97,7 +97,8 @@
                 },
                 {
                   "u64": "20203806"
-                }
+                },
+                "void"
               ]
             }
           },
@@ -276,6 +277,14 @@
                 "map": [
                   {
                     "key": {
+                      "symbol": "active_subscribers"
+                    },
+                    "val": {
+                      "u32": 1
+                    }
+                  },
+                  {
+                    "key": {
                       "symbol": "amount"
                     },
                     "val": {
@@ -289,6 +298,12 @@
                     "val": {
                       "u64": "20203806"
                     }
+                  },
+                  {
+                    "key": {
+                      "symbol": "max_subscribers"
+                    },
+                    "val": "void"
                   },
                   {
                     "key": {

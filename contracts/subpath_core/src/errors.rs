@@ -15,4 +15,7 @@ pub enum Error {
     AlreadySubscribed = 9,
     SubscriptionPaused = 10,
     NotInitialized = 11,
+    PlanCapacityReached = 12,
+    InvalidMaxSubscribers = 13,
+    CounterUnderflow = 14,
 }

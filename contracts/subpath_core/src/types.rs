@@ -22,6 +22,8 @@ pub struct Plan {
     pub token: Address,
     pub amount: i128,
     pub cycle_seconds: u64,
+    pub max_subscribers: Option<u32>,
+    pub active_subscribers: u32,
 }
 
 #[contracttype]
